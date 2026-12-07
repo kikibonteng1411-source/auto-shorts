@@ -4,12 +4,14 @@ import subprocess
 import requests
 import whisper
 from io import BytesIO
-from PIL import Image
+from PIL import Image, ImageDraw
 
-# 1. Unduh 12 foto Sepultura dari Wikimedia Commons
+# 1. Unduh 12 foto Sepultura dari Wikimedia Commons (jalur thumbnail resmi)
 os.makedirs("pics", exist_ok=True)
-headers = {"User-Agent": "SepulturaBot/1.0 (contact@example.com)"}
-queries = ["Sepultura", "Andreas Kisser", "Derrick Green Sepultura"]
+headers = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+}
+queries = ["Sepultura", "Andreas Kisser", "Derrick Green"]
 
 img_files = []
 seen = set()
@@ -19,20 +21,28 @@ for q in queries:
     res = requests.get(
         "https://commons.wikimedia.org/w/api.php",
         params={
-            "action": "query", "format": "json", "generator": "search",
-            "gsrsearch": f"filetype:bitmap {q}", "gsrnamespace": 6,
-            "gsrlimit": 10, "prop": "imageinfo", "iiprop": "url|size"
+            "action": "query",
+            "format": "json",
+            "generator": "search",
+            "gsrsearch": f"filetype:bitmap {q}",
+            "gsrnamespace": 6,
+            "gsrlimit": 15,
+            "prop": "imageinfo",
+            "iiprop": "url|size",
+            "iiurlwidth": 1280
         },
         headers=headers
     ).json()
     for p in res.get("query", {}).get("pages", {}).values():
         info = p.get("imageinfo", [{}])[0]
-        url = info.get("url")
-        if not url or url in seen or info.get("width", 0) < 600:
+        url = info.get("thumburl") or info.get("url")
+        if not url or url in seen or info.get("width", 0) < 500:
             continue
         seen.add(url)
         try:
-            r = requests.get(url, headers=headers, timeout=10)
+            r = requests.get(url, headers=headers, timeout=15)
+            if r.status_code != 200:
+                continue
             img = Image.open(BytesIO(r.content)).convert("RGB")
             scale = max(1080 / img.width, 1920 / img.height)
             img = img.resize((int(img.width * scale), int(img.height * scale)), Image.Resampling.LANCZOS)
@@ -42,13 +52,18 @@ for q in queries:
             fname = f"pics/img_{idx:02d}.jpg"
             img.save(fname, "JPEG", quality=92)
             img_files.append(fname)
+            print(f"Berhasil unduh: {fname}")
             idx += 1
             if len(img_files) >= 12:
                 break
-        except Exception:
+        except Exception as e:
+            print(f"Skip gambar: {e}")
             continue
     if len(img_files) >= 12:
         break
+
+if not img_files:
+    raise RuntimeError("Gagal mengunduh semua gambar dari Wikimedia.")
 
 # 2. Cek durasi vo.wav
 dur_out = subprocess.check_output([
@@ -101,7 +116,6 @@ with open("concat.txt", "w") as f:
     for k in klip_list:
         f.write(f"file '{k}'\n")
 
-# Gabungkan semua klip + audio + burn-in subtitle putih tebal
 subprocess.run([
     "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "concat.txt",
     "-i", "vo.wav",
