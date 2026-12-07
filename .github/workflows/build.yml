@@ -19,7 +19,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core
-          pip install requests pillow openai-whisper
+          pip install pillow
 
       - name: Jalankan Script Render
         run: python render.py
