@@ -4,46 +4,60 @@ import subprocess
 import requests
 import whisper
 from io import BytesIO
-from PIL import Image, ImageDraw
+from PIL import Image
 
-# 1. Unduh 12 foto Sepultura dari Wikimedia Commons (jalur thumbnail resmi)
 os.makedirs("pics", exist_ok=True)
+
+# Format User-Agent resmi sesuai kebijakan Wikimedia (menyertakan URL repo kamu)
 headers = {
-    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+    "User-Agent": "AutoShortsBot/1.0 (https://github.com/kikibonter1411-source/auto-shorts)"
 }
-queries = ["Sepultura", "Andreas Kisser", "Derrick Green"]
 
 img_files = []
 seen = set()
 idx = 1
 
-for q in queries:
-    res = requests.get(
-        "https://commons.wikimedia.org/w/api.php",
-        params={
-            "action": "query",
-            "format": "json",
-            "generator": "search",
-            "gsrsearch": f"filetype:bitmap {q}",
-            "gsrnamespace": 6,
-            "gsrlimit": 15,
-            "prop": "imageinfo",
-            "iiprop": "url|size",
-            "iiurlwidth": 1280
-        },
-        headers=headers
-    ).json()
-    for p in res.get("query", {}).get("pages", {}).values():
-        info = p.get("imageinfo", [{}])[0]
-        url = info.get("thumburl") or info.get("url")
-        if not url or url in seen or info.get("width", 0) < 500:
+# Jalur 1: Ambil gambar langsung dari artikel Wikipedia Sepultura, Andreas Kisser, Derrick Green
+wiki_titles = [
+    "Sepultura",
+    "Andreas_Kisser",
+    "Derrick_Green",
+    "Eloy_Casagrande",
+    "Paulo_Jr."
+]
+
+for title in wiki_titles:
+    try:
+        r = requests.get(
+            "https://en.wikipedia.org/w/api.php",
+            params={
+                "action": "query",
+                "format": "json",
+                "titles": title,
+                "generator": "images",
+                "gimlimit": 15,
+                "prop": "imageinfo",
+                "iiprop": "url|size",
+                "iiurlwidth": 1280
+            },
+            headers=headers,
+            timeout=15
+        )
+        if r.status_code != 200:
             continue
-        seen.add(url)
-        try:
-            r = requests.get(url, headers=headers, timeout=15)
-            if r.status_code != 200:
+        data = r.json()
+        for p in data.get("query", {}).get("pages", {}).values():
+            info = p.get("imageinfo", [{}])[0]
+            url = info.get("thumburl") or info.get("url")
+            if not url or url in seen or info.get("width", 0) < 500:
                 continue
-            img = Image.open(BytesIO(r.content)).convert("RGB")
+            if any(ext in url.lower() for ext in [".svg", ".ogg", ".webm", "logo", "icon"]):
+                continue
+            seen.add(url)
+            img_r = requests.get(url, headers=headers, timeout=15)
+            if img_r.status_code != 200:
+                continue
+            img = Image.open(BytesIO(img_r.content)).convert("RGB")
             scale = max(1080 / img.width, 1920 / img.height)
             img = img.resize((int(img.width * scale), int(img.height * scale)), Image.Resampling.LANCZOS)
             left, top = (img.width - 1080) // 2, (img.height - 1920) // 2
@@ -56,14 +70,13 @@ for q in queries:
             idx += 1
             if len(img_files) >= 12:
                 break
-        except Exception as e:
-            print(f"Skip gambar: {e}")
-            continue
+    except Exception as e:
+        print(f"Info {title}: {e}")
     if len(img_files) >= 12:
         break
 
 if not img_files:
-    raise RuntimeError("Gagal mengunduh semua gambar dari Wikimedia.")
+    raise RuntimeError("Tidak ada gambar yang berhasil diunduh.")
 
 # 2. Cek durasi vo.wav
 dur_out = subprocess.check_output([
@@ -73,7 +86,7 @@ dur_out = subprocess.check_output([
 total_dur = float(dur_out)
 dur_per_img = total_dur / len(img_files)
 
-# 3. Buat auto-subtitle format .srt pakai Whisper + koreksi ejaan
+# 3. Auto-subtitle Whisper + koreksi ejaan
 model = whisper.load_model("base")
 result = model.transcribe("vo.wav", language="id")
 
