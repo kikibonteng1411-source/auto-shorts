@@ -1,0 +1,31 @@
+name: Render Video Shorts
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install FFmpeg & Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          pip install requests pillow openai-whisper
+
+      - name: Jalankan Script Render
+        run: python render.py
+
+      - name: Upload Hasil Video MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sepultura_Shorts_Final
+          path: Sepultura_Shorts_Final.mp4
